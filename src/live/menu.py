@@ -6,6 +6,9 @@ from contextlib import contextmanager
 from model.config import CONFIG_PATH
 from .checks import collect, report, select_findings
 from .launcher import launch_agent
+from .network.dns import chroot_dns
+from .network.manager import status
+from .network.menu import network_menu
 from .storage import (
     DISK_LIST, RAM, ROOT, attach, detach, discover, health, run,
 )
@@ -36,7 +39,8 @@ def repair(root):
     print(f"Opening {root.device} read-write for repair")
     try:
         attach(root, writable=True)
-        yield
+        with chroot_dns():
+            yield
     finally:
         os.sync()
         attach(root)
@@ -56,13 +60,14 @@ def repair_shell(root):
 def choose_action(root):
     print("\n=== ALT AI Rescue | independent ALT Linux ===")
     print(f"Target: {root.device + ' (read-only)' if root else 'none selected'}")
+    print("Network:", status())
     if not root and os.path.ismount(ROOT):
         print("WARNING: target still mounted. Close open files and use 7 to detach.")
     print("""
 1. Find and mount installed OS    2. Scan journal and disks
 3. Run AI recovery                4. Live shell
 5. Repair in chroot               6. Verify installed OS
-7. Detach target                  8. Start wired DHCP
+7. Detach target                  8. Network settings
 9. Edit RAM model.conf
 r. Reboot                         p. Power off""")
     return input("Select action: ").strip().lower()
@@ -106,8 +111,7 @@ def main():
                 detach()
                 root = None
             elif action == "8":
-                subprocess.run(["dhcpcd", "-4", "-w", "-t", "20"], timeout=30, check=True)
-                print(run("ip", "-br", "address"))
+                network_menu(installed=root is not None)
             elif action == "9":
                 subprocess.run(["nano", CONFIG_PATH], check=True)
             elif action in ("r", "p"):

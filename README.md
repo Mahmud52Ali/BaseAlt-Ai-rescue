@@ -24,7 +24,8 @@ The installed GRUB entry still needs a working bootloader and readable
    non-rescue boot of the selected disk. Offline journal index 0 is eligible.
    Results stay in `/run/alt-ai-rescue/` in RAM. Copy any reports you need
    before rebooting.
-4. For an API use **8** for wired DHCP, then **3**. For a large scan, choose
+4. Choose **3** to run recovery. Wired DHCP starts automatically. If you need
+   Wi-Fi or a static address, open **8** first. For a large scan, choose
    a source such as `offline checks` or the failed service, or **a** for all.
    A focused verdict applies only to the selected source. The complete scan
    remains in `/run/alt-ai-rescue/findings-latest.json`. Choose whether to use the
@@ -42,10 +43,39 @@ The installed GRUB entry still needs a working bootloader and readable
    static checks. **6** repeats the checks. Verify actual boot and services
    after restarting with **r**. **p** powers off.
 
+## Network settings
+
+NetworkManager starts in the background. Press Enter to refresh the address
+in the main menu. An address alone does not guarantee access to the model.
+Open **8** for the following options. All changes here last for this boot.
+
+1. Retry DHCP on a wired adapter.
+2. Connect to Ethernet or Wi-Fi with `nmtui`. A wireless adapter needs a
+   supported driver and firmware. A VM usually presents a virtual Ethernet card.
+3. Edit a connection, including its IP address, gateway and DNS. Reconnect
+   with **2** to apply the changes.
+4. Import one profile from the OS selected in the main menu. Review the
+   adapter before confirming. The importer reads NetworkManager Ethernet
+   and personal Wi-Fi profiles or Etcnet DHCP and static IPv4 settings.
+   It copies basic addressing and DNS settings. VPN, VLAN, bonds, enterprise
+   authentication and extra routes require manual setup. Stored Wi-Fi keys
+   stay in private files in RAM. The importer never executes target scripts.
+5. Inspect interfaces, routes and DNS servers.
+6. Check the API server with an HTTP HEAD request. The check omits the API
+   key, query string and diagnostics. Even HTTP 401 or 405 confirms that the
+   server responded. The agent runs the same check before asking to send data.
+7. Disconnect an adapter.
+
+Press Enter to return. The offline tools remain available without networking.
+During repair a read-only bind mount temporarily shares live DNS with chroot.
+The installed resolver is visible again on exit. For startup failures see
+`/run/alt-ai-rescue/network.log` in the live shell.
+
 ## Source layout
 
 - `src/live/` boots the system, shows the menu and manages the mounted OS.
-  The menu calls `launcher.py` to start recovery.
+  The menu calls `launcher.py` to start recovery. The `network/` directory
+  handles connections, profile import, API checks and DNS for chroot.
 - `src/collector/` selects the boot and extracts journal findings.
 - `src/ai_agent/agent.py` runs diagnosis, planning and repair. The `tools/`
   directory separates tool implementations, model schemas and command validation.
@@ -114,7 +144,8 @@ bash packaging/build-rpm-p11.sh
 
 On a Linux host with KVM, QEMU, Docker and mkfs.ext4, test the ISO with
 `python3 packaging/test-live.py path/to/image.iso`. Add `--uefi` for OVMF.
-The test uses a disposable disk, wired DHCP and scripted API responses.
+The test uses a disposable disk, automatic DHCP, a static NetworkManager
+profile and scripted API responses.
 It checks plan confirmation, chroot repair and the subsequent read-only
 checks. It does not evaluate model quality or boot a full workstation.
 

@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from model.config import CONFIG_PATH
+
 ROOT = Path("/target")
 RAM = Path("/run/alt-ai-rescue")
 DISK_LIST = ["lsblk", "-p", "-o", "NAME,TYPE,SIZE,FSTYPE,UUID,MOUNTPOINTS"]
@@ -48,6 +50,15 @@ def target_path(name):
         if part == ".." or path.is_symlink():
             raise ValueError(f"Unsafe target path: {name}")
     return path
+
+
+def model_config(installed):
+    if not installed or input("Use model.conf from selected OS [y/N]? ").strip().lower() != "y":
+        return CONFIG_PATH
+    config = target_path(CONFIG_PATH)
+    if not config.is_file() or config.stat().st_mode & 0o077:
+        raise RuntimeError("Need a private model.conf (0600)")
+    return config
 
 
 def smart_status(disk):

@@ -41,7 +41,9 @@ def query_llm(messages, tools=None, tool_choice="auto"):
             result = json.loads(response.read().decode("utf-8"))
         message = result["choices"][0]["message"]
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"LLM API returned HTTP {error.code}") from None
+        reason = {401: "check API key", 403: "access denied", 429: "rate limit reached"}
+        hint = reason.get(error.code, "check endpoint and provider")
+        raise RuntimeError(f"LLM API returned HTTP {error.code} ({hint})") from None
     except urllib.error.URLError:
         raise RuntimeError("Cannot connect to the configured LLM API") from None
     except (json.JSONDecodeError, KeyError, IndexError, TypeError):

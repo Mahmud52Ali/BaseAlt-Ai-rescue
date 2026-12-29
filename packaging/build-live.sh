@@ -12,6 +12,8 @@ depmod "$version"
 install -m644 "$kernel" /out/vmlinuz
 
 install -m755 /source/src/live/init /init
+install -m755 /source/src/live/network/start.sh /usr/sbin/alt-ai-rescue-network
+install -m644 /source/src/live/network/NetworkManager.conf /etc/NetworkManager/NetworkManager.conf
 install -d -m700 /etc/alt-ai-rescue /run/alt-ai-rescue
 app=/usr/lib/alt-ai-rescue
 mkdir -p "$app" /target /var/log /var/tmp
@@ -37,17 +39,18 @@ PYTHONPATH="$app" python3 -B -c 'import live.menu, ssl; assert ssl.create_defaul
 
 image_files() {
     # Include the directories themselves, without state from the build container.
-    for path in dev proc sys tmp run boot root var var/lib var/log var/tmp var/run var/lib/dhcpcd; do
+    for path in dev proc sys tmp run boot root var var/lib var/log var/tmp var/run; do
         if [[ -e "$path" || -L "$path" ]]; then
             printf '%s\0' "$path"
         fi
     done
 
-    # Include the runtime and certificate store, skipping machine-specific files.
+    # Skip machine state and D-Bus activation of the unused cellular modem service.
     shopt -s nullglob
     find init bin lib lib64 sbin usr etc target mnt var/lib/ssl* \
         \( -path usr/share/doc -o -path usr/share/locale -o -path usr/share/man \
            -o -path etc/hostname -o -path etc/hosts -o -path etc/resolv.conf \
+           -o -name org.freedesktop.ModemManager1.service -o -name libnm-device-plugin-wwan.so \
            -o -path etc/machine-id -o -name __pycache__ \) -prune -o -print0
 }
 

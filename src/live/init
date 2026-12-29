@@ -23,4 +23,5 @@ ip link set lo up
 udevadm trigger --type=subsystems --action=add
 udevadm trigger --type=devices --action=add
 udevadm settle --timeout=12
+alt-ai-rescue-network </dev/null >/run/alt-ai-rescue/network.log 2>&1 &
 exec /usr/bin/busybox init

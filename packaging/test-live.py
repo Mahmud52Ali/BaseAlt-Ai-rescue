@@ -37,6 +37,12 @@ def responses():
 
 
 class FixtureAPI(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        assert self.path == "/v1/chat/completions"
+        assert "Authorization" not in self.headers
+        self.send_response(405)
+        self.end_headers()
+
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert request["model"] == "fixture"
@@ -64,6 +70,12 @@ def make_disk(work, port):
     for name in ("sh", "cat", "sed"):
         (root / "bin" / name).symlink_to("busybox")
     (root / "etc/os-release").write_text("ID=altlinux\n")
+    connections = root / "etc/NetworkManager/system-connections"
+    connections.mkdir(parents=True)
+    (connections / "wired.nmconnection").write_text(
+        "[connection]\ntype=ethernet\n[ipv4]\nmethod=manual\n"
+        "address1=10.0.2.16/24,10.0.2.2\ndns=10.0.2.3;\n"
+    )
     (root / "etc/fstab").write_text("/dev/vda / ext4 defaults 0 1\nUUID=bad /data ext4 defaults 0 2\n")
     config = root / "etc/alt-ai-rescue/model.conf"
     config.write_text(f"[model]\nlocal=false\nmodel=fixture\nurl=http://10.0.2.2:{port}/v1/chat/completions\n")
@@ -116,10 +128,13 @@ def exercise(image, work, disk, uefi):
                 vm.stdin.write(b"s")
                 vm.stdin.flush()
             for marker, action in [
-                ("Select action:", "1"), ("Select trusted", "1"), ("Select action:", "8"),
+                ("Select action:", "1"), ("Select trusted", "1"),
                 ("Select action:", "3"), ("Use model.conf", "y"), ("Send diagnostics", "y"),
                 ("(y/n)", "y"), ("Approve this command", "y"),
-                ("Static checks passed", "p"),
+                ("Static checks passed", "8"), ("Network action:", "4"),
+                ("Read profile number", "1"), ("Apply in RAM", "y"),
+                ("10.0.2.16/24", "6"), ("Use model.conf", "y"),
+                ("Server reachable (HTTP 405)", ""), ("Select action:", "p"),
             ]:
                 expect(vm, marker)
                 vm.stdin.write(action.encode() + b"\r")

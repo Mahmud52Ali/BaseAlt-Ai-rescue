@@ -1,6 +1,6 @@
 Name: alt-ai-rescue
 Version: 1.0
-Release: alt10
+Release: alt12
 
 Summary: ALT AI Rescue with a local model
 License: GPL-3.0-or-later

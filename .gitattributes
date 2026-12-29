@@ -3,6 +3,7 @@
 # Linux runtime files must retain LF even when the repository is edited on Windows.
 src/**/*.py text eol=lf
 src/**/*.conf text eol=lf
+src/**/*.sh text eol=lf
 src/model/install-model text eol=lf
 grub/* text eol=lf
 packaging/*.spec text eol=lf
