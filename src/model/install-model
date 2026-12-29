@@ -2,7 +2,8 @@
 
 set -eu
 
-MODEL_MANIFEST="/usr/share/alt-ai-rescue/model_install.conf"
+MODEL_URL="https://huggingface.co/InternScience/Agents-A1-4B-Q4_K_M-GGUF/resolve/d92b02e27074b27542384f72bc0e72203c970f0f/Agents-A1-4B-Q4_K_M.gguf"
+MODEL_SHA256="d93c393a9bd5139a4b5cfe24d31ef553c5a497bfb8afec178a354ecbf508f062"
 MODEL_DIR="/var/lib/alt-ai-rescue/models"
 MODEL_FILE="$MODEL_DIR/model.gguf"
 
@@ -25,18 +26,6 @@ cleanup_parts()
         rm -f -- "$stale_part"
     done
 }
-
-[ -r "$MODEL_MANIFEST" ] || fail "model manifest not found: $MODEL_MANIFEST"
-
-MODEL_URL=
-MODEL_SHA256=
-. "$MODEL_MANIFEST"
-
-[ -n "$MODEL_URL" ] || fail "MODEL_URL is empty in $MODEL_MANIFEST"
-[ "${#MODEL_SHA256}" -eq 64 ] || fail "invalid MODEL_SHA256 in $MODEL_MANIFEST"
-case "$MODEL_SHA256" in
-    *[!0-9a-f]*) fail "invalid MODEL_SHA256 in $MODEL_MANIFEST" ;;
-esac
 
 install -d -m 0755 "$MODEL_DIR"
 

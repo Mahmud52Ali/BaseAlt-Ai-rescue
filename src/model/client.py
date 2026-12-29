@@ -2,15 +2,15 @@ import json
 import urllib.error
 import urllib.request
 
-from .selector_model.config import load_settings
+from .config import CONFIG_PATH, load_settings
 
 
 _settings = None
 
 
-def configure_llm():
+def configure_llm(path=CONFIG_PATH):
     global _settings
-    _settings = load_settings()
+    _settings = load_settings(path)
     return _settings
 
 

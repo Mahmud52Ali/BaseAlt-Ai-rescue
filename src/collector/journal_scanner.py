@@ -106,17 +106,6 @@ def record_source(record):
     )
 
 
-def out_of_scope(record):
-    """Kernel and initramfs diagnostics are outside this recovery layer."""
-    if record.get("_TRANSPORT") == "kernel":
-        return True
-    for field in ("UNIT", "_SYSTEMD_UNIT", "SYSLOG_IDENTIFIER", "_COMM"):
-        value = str(record.get(field) or "").lower()
-        if value.startswith("initrd") or value.startswith("dracut"):
-            return True
-    return False
-
-
 def user_scope(record, source):
     if record.get("_SYSTEMD_USER_UNIT"):
         return True
@@ -202,8 +191,6 @@ def aggregate_findings(records):
     matched_records = 0
 
     for record in records:
-        if out_of_scope(record):
-            continue
         try:
             priority = int(record.get("PRIORITY", 4))
         except (TypeError, ValueError):

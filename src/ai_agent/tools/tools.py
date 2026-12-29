@@ -1,10 +1,13 @@
+"""Agent tools for the mounted OS and validation of structured reports."""
 import subprocess
-from ai_agent.tools.util.validator import validate
+
+from live.commands import readable_path, readonly_command, write_command
+from .validator import validate
 
 MAX_COMMAND_OUTPUT = 4_000
 MAX_COMMAND_OUTPUT_FOR_READ = 50_000
 
-# stop process
+
 def stop_processes(processes):
     for process in processes:
         if process.poll() is None:
@@ -16,10 +19,11 @@ def stop_processes(processes):
         except subprocess.TimeoutExpired:
             pass
 
-# read by path
+
 def read_file(path: str) -> str:
     try:
-        with open(path, "r", encoding = "utf-8", errors="replace") as f:
+        file = readable_path(path)
+        with file.open(encoding="utf-8", errors="replace") as f:
             content = f.read(MAX_COMMAND_OUTPUT_FOR_READ + 1)
             if len(content) > MAX_COMMAND_OUTPUT_FOR_READ:
                 return (
@@ -30,7 +34,7 @@ def read_file(path: str) -> str:
     except Exception as e:
         return f"file read error '{path}': {e}"
 
-# execute read-only command
+
 def execute_cmd_r(command: str) -> str:
     validation = validate(command)
 
@@ -49,6 +53,8 @@ def execute_cmd_r(command: str) -> str:
     previous_stdout = None
 
     try:
+        commands = [readonly_command(args) for args in commands]
+
         for args in commands:
             process = subprocess.Popen(
                 args,
@@ -83,64 +89,21 @@ def execute_cmd_r(command: str) -> str:
             )
 
         return output
-    except FileNotFoundError as error:
-        return f"Error: command '{error.filename}' not found in system."
-
     except subprocess.TimeoutExpired:
-        for process in processes:
-            process.kill()
-
-        for process in processes:
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                pass
-
+        stop_processes(processes)
         return "Error: command execution timeout."
-
     except Exception as error:
-        for process in processes:
-            if process.poll() is None:
-                process.kill()
-
+        stop_processes(processes)
         return f"Error executing command: {error}"
 
 
-# execute all command
 def execute_cmd_wr(command: str) -> str:
     if not isinstance(command, str) or not command.strip():
         return "Error: command must be a non-empty string."
 
-    try:
-        result = subprocess.run(
-            command,
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=25,
-        )
-    except subprocess.TimeoutExpired:
-        return "Error: command execution timeout."
-    except Exception as error:
-        return f"Error executing command: {error}"
+    return write_command(command)
 
-    output = result.stdout or ""
 
-    if len(output) > MAX_COMMAND_OUTPUT:
-        return (
-            f"OUTPUT_TOO_LARGE: command produced {len(output)} characters, "
-            f"limit is {MAX_COMMAND_OUTPUT}."
-        )
-
-    if not output:
-        return f"Command completed with exit code {result.returncode}. Output is empty."
-
-    return f"Exit code: {result.returncode}\n{output}"
-
-# Report submission tool
 def submit_verification_report(complete: bool, results: list) -> dict:
     if not results:
         return {
@@ -192,6 +155,7 @@ def submit_verification_report(complete: bool, results: list) -> dict:
         "results": results,
     }
 
+
 def submit_planning_report(complete: bool, steps: list) -> dict:
     if not isinstance(complete, bool) or not isinstance(steps, list):
         return {"ok": False, "error": "Invalid report format."}
@@ -214,6 +178,7 @@ def submit_planning_report(complete: bool, steps: list) -> dict:
         "steps": steps,
     }
 
+
 def submit_repair_report(repaired: bool, summary: str) -> dict:
     if not isinstance(repaired, bool) or not isinstance(summary, str):
         return {"ok": False, "error": "Invalid report format."}
@@ -226,6 +191,7 @@ def submit_repair_report(repaired: bool, summary: str) -> dict:
         "summary": summary,
     }
 
+
 TOOL_MAP = {
     "read_file": read_file,
     "execute_cmd_r": execute_cmd_r,
@@ -233,168 +199,4 @@ TOOL_MAP = {
     "submit_verification_report": submit_verification_report,
     "submit_planning_report": submit_planning_report,
     "submit_repair_report": submit_repair_report,
-}
-
-TOOLS_SCHEMA = [
-    {
-        "type": "function",
-        "function": {
-            "name": "read_file",
-            "description": "Прочитать содержимое файла в Linux (например: /etc/fstab, /var/log/syslog, findings.json).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "Абсолютный или относительный путь к файлу"}
-                },
-                "required": ["path"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "execute_cmd_r",
-            "description": (
-                "Execute an allowed read-only Linux command. "
-                "Shell operators and redirections such as >, 2>, ||, && and ; "
-                "are not supported. Stderr is returned automatically. "
-                "Prefer filtered journalctl commands."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": {"type": "string", "description": "Команда для выполнения"}
-                },
-                "required": ["command"]
-            }
-        }
-    }
-]
-
-REPAIR_TOOLS_SCHEMA = [
-    TOOLS_SCHEMA[0],
-    {
-        "type": "function",
-        "function": {
-            "name": "execute_cmd_wr",
-            "description": (
-                "Execute an unrestricted Linux shell command. "
-                "Pipes, redirections, command chains, and commands that modify "
-                "the system are allowed. Stderr and the exit code are returned."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": {
-                        "type": "string",
-                        "description": "Shell command to execute",
-                    }
-                },
-                "required": ["command"],
-            },
-        },
-    },
-]
-
-REPORT_TOOL_SCHEMA = {
-    "type": "function",
-    "function": {
-        "name": "submit_verification_report",
-        "description": "Submit the final verification report.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "complete": {
-                    "type": "boolean",
-                    "description": "True only if every finding was checked.",
-                },
-                "results": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "finding": {"type": "string"},
-                            "verdict": {
-                                "type": "string",
-                                "enum": ["CONFIRMED", "REFUTED", "UNKNOWN"],
-                            },
-                            "boot_critical": {
-                                "type": "string",
-                                "enum": ["YES", "NO", "UNKNOWN"],
-                            },
-                            "evidence": {"type": "string"},
-                        },
-                        "required": [
-                            "finding", "verdict", "boot_critical", "evidence"
-                        ],
-                    },
-                },
-            },
-            "required": ["complete", "results"],
-        },
-    },
-}
-
-PLAN_TOOL_SCHEMA = {
-    "type": "function",
-    "function": {
-        "name": "submit_planning_report",
-        "description": (
-    "True if the repair plan covers every confirmed problem "
-    "and is ready for execution."
-),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "complete": {
-                    "type": "boolean",
-                    "description": (
-                "True if the repair plan covers every confirmed problem "
-                "and is ready for execution."
-            ),
-                },
-                "steps": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "step": {"type": "integer"},
-                            "action": {"type": "string"},
-                            "evidence": {"type": "string"},
-                        },
-                        "required": ["step", "action", "evidence"],
-                    },
-                },
-            },
-            "required": ["complete", "steps"],
-        },
-    },
-}
-
-REPAIR_REPORT_TOOL_SCHEMA = {
-    "type": "function",
-    "function": {
-        "name": "submit_repair_report",
-        "description": "Submit the final repair execution report.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "repaired": {
-                    "type": "boolean",
-                    "description": (
-                        "True if you believe the reported problem was repaired, "
-                        "otherwise false."
-                    ),
-                },
-                "summary": {
-                    "type": "string",
-                    "description": (
-                        "Describe what was done, any adaptations or failures, "
-                        "and the final observed system state."
-                    ),
-                },
-            },
-            "required": ["repaired", "summary"],
-        },
-    },
 }

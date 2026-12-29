@@ -1,19 +1,69 @@
 # ALT AI Rescue
 
-ALT AI Rescue adds a recovery boot mode to ALT Workstation. The agent can use
-the bundled local llama.cpp model or an OpenAI-compatible chat/completions API.
+ALT AI Rescue boots a separate x86_64 ALT p11 kernel and RAM filesystem from
+GRUB or a hybrid ISO. The agent, Python, driver modules and storage tools run
+in RAM. The installed system is mounted under `/target`. This works without
+the installed kernel, initramfs, Python, systemd or a readable boot journal.
+The installed GRUB entry still needs a working bootloader and readable
+`/boot/alt-ai-rescue`. Keep the ISO on separate media for failures there.
+
+## Recovery workflow
+
+1. Select **ALT AI Rescue** in GRUB or boot the ISO from optical media, a VM,
+   or a USB drive imaged with the ISO. Use x86_64 BIOS or UEFI with Secure
+   Boot disabled. Allow at least 2 GiB RAM for API mode. Protect physical
+   access to these boot options, which provide a root console.
+2. Select **1** to list disks and probe Linux installations read-only.
+   Choose a trusted system by device. Verify the printed mount tree.
+   The console supports ext2/3/4, XFS and Btrfs (default subvolume or `@`),
+   plus FAT for EFI. It attempts separate system volumes listed in fstab.
+   Use **4** for a live shell and tools such as `smartctl`, `cryptsetup`,
+   `mdadm` and `lvm`. Unlock or activate complex storage manually before
+   rescanning. Do not repair mounted filesystems. Use **7** to detach.
+3. Use **2** to inspect space, inodes, boot files, fstab and the most recent
+   non-rescue boot of the selected disk. Offline journal index 0 is eligible.
+   Results stay in `/run/alt-ai-rescue/` in RAM. Copy any reports you need
+   before rebooting.
+4. For an API use **8** for wired DHCP, then **3**. For a large scan, choose
+   a source such as `offline checks` or the failed service, or **a** for all.
+   A focused verdict applies only to the selected source. The complete scan
+   remains in `/run/alt-ai-rescue/findings-latest.json`. Choose whether to use the
+   installed system's private configuration or the in-memory file edited via
+   **9**. The image contains no API key or model weights. If using a local
+   model the GGUF must be available on the target or in RAM at
+   `/run/alt-ai-rescue/model.gguf`. Local inference requires additional RAM.
+5. Review the plan and each command. **5** opens a manual repair shell.
+   Both repair paths reopen the selected filesystems read-write, bind
+   `/dev`, `/proc`, `/sys` and supply a private `/run` for chroot. They need
+   a functional target shell and libraries. For broken userspace use **4**
+   to work from the live system. A root chroot can access real disks.
+   Back up data before allowing changes. There is no automatic rollback.
+6. On leaving repair the menu attempts to remount read-only and reruns
+   static checks. **6** repeats the checks. Verify actual boot and services
+   after restarting with **r**. **p** powers off.
+
+## Source layout
+
+- `src/live/` boots the system, shows the menu and manages the mounted OS.
+  The menu calls `launcher.py` to start recovery.
+- `src/collector/` selects the boot and extracts journal findings.
+- `src/ai_agent/agent.py` runs diagnosis, planning and repair. The `tools/`
+  directory separates tool implementations, model schemas and command validation.
+- `src/model/` contains the API client, configuration, local server and installer.
 
 ## Packages
 
-- `alt-ai-rescue-core` installs the console recovery environment and API client.
-  It does not require llama.cpp or download model weights.
-- `alt-ai-rescue-local` depends on `alt-ai-rescue-core` and adds the llama.cpp
-  service and local model installer.
+- `alt-ai-rescue-core` installs the live kernel and initramfs under
+  `/boot/alt-ai-rescue`, the GRUB generator and API client. The live image
+  includes the llama.cpp runtime. Core does not download weights.
+- `alt-ai-rescue-local` depends on `alt-ai-rescue-core`. Its installer downloads
+  and verifies the weights under `/var/lib/alt-ai-rescue/models/`.
 - `alt-ai-rescue` depends on `alt-ai-rescue-local` and keeps the usual full
   installation available under the original package name.
 
-Install the desired RPM with `apt-get install <path-to-rpm>`. The full package
-requires the ALT Linux package that provides `/usr/bin/llama-server`.
+Install the desired RPM with `apt-get install <path-to-rpm>`. Check free
+space on /boot first and verify the generated GRUB entry. Regenerate the
+active grub.cfg manually if the installer cannot detect it.
 
 ## Model configuration
 
@@ -24,8 +74,8 @@ it with mode `0600` because it can contain an API key.
 The core package starts with `local = false`. On a fresh installation,
 `alt-ai-rescue-local` changes it to `true` only if the configuration is still
 untouched. Package upgrades leave the selected model unchanged. Removing
-`alt-ai-rescue-local` sets `local = false` because llama.cpp is no longer
-available. The local service uses the generic API model ID
+`alt-ai-rescue-local` removes the installed weights and sets `local = false`.
+The local server uses the generic API model ID
 `alt-ai-rescue-local`, independent of the GGUF file's name. The `url`, `model`,
 and `api_key` fields are used only when `local = false`.
 
@@ -47,24 +97,35 @@ chat/completions request and tool-call response format. `api_key` may be empty
 for an endpoint that does not require a bearer token. The current agent sends
 system findings and tool output to the selected API, so use a service you trust.
 
-When recovery mode starts, ALT AI Rescue starts llama.cpp only if `local = true`.
-Changing the config while in recovery starts or stops that service after the
-file is saved. If an AI recovery run is in progress, the change takes effect
-after that run ends. You can apply a change manually with
-`systemctl start alt-ai-rescue-model-sync.service`.
+The live console reads configuration for each run. In local mode it starts
+llama.cpp in rescue RAM and stops it when the session ends. Starting with
+alt10, the RPM no longer installs a second menu or recovery services in the
+installed OS.
 
 ## Build and checks
 
-Build on ALT Linux after placing `alt-ai-rescue-1.0.tar.xz` in the RPM SOURCES
-directory:
+From a Linux shell with Docker, Git and GNU tar run the following command.
+The ISO option requires grub-mkrescue with both i386-pc and x86_64-efi
+modules, xorriso and mtools. Set `BUILD_ISO=1` to include that image.
 
 ```sh
-rpmbuild -ba packaging/alt-ai-rescue.spec
+bash packaging/build-rpm-p11.sh
 ```
+
+On a Linux host with KVM, QEMU, Docker and mkfs.ext4, test the ISO with
+`python3 packaging/test-live.py path/to/image.iso`. Add `--uefi` for OVMF.
+The test uses a disposable disk, wired DHCP and scripted API responses.
+It checks plan confirmation, chroot repair and the subsequent read-only
+checks. It does not evaluate model quality or boot a full workstation.
 
 Check Python and shell syntax with:
 
 ```sh
 python3 -m compileall -q src
-sh -n src/alt-ai-rescue-menu src/alt-ai-rescue-ai src/model_controller/install-model grub/42_alt_ai_rescue
+for f in src/model/install-model grub/42_alt_ai_rescue src/live/init; do
+    sh -n "$f" || exit 1
+done
+for f in packaging/*.sh; do
+    bash -n "$f" || exit 1
+done
 ```

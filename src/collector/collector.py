@@ -3,8 +3,8 @@ import os
 import sys
 from datetime import datetime
 
-from boot_selector import select_previous_system_boot
-from journal_scanner import scan_boot
+from .boot_selector import run_journalctl, select_previous_system_boot
+from .journal_scanner import scan_boot
 
 
 DEFAULT_OUTPUT_DIR = "/var/log/alt-ai-rescue"
@@ -26,8 +26,12 @@ def diagnostic_finding(message, source):
     }
 
 
-def build_findings():
-    boot, warnings, selection_error = select_previous_system_boot()
+def build_findings(directory=None):
+    def journal(args):
+        prefix = ["--directory", str(directory)] if directory else []
+        return run_journalctl(prefix + args)
+
+    boot, warnings, selection_error = select_previous_system_boot(journal, offline=bool(directory))
     limitations = list(warnings)
     stats = {}
 
@@ -38,7 +42,7 @@ def build_findings():
             "journalctl --list-boots",
         )]
     else:
-        findings, stats, scan_error = scan_boot(boot["boot_id"])
+        findings, stats, scan_error = scan_boot(boot["boot_id"], journal)
         if scan_error:
             limitations.append(scan_error)
             findings = [diagnostic_finding(

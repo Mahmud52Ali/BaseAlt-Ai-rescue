@@ -65,14 +65,14 @@ def is_rescue_boot(boot_id, run=run_journalctl):
     return bool(process.stdout.strip()), None
 
 
-def select_previous_system_boot(run=run_journalctl):
+def select_previous_system_boot(run=run_journalctl, *, offline=False):
     boots, error = list_boots(run)
     if error:
         return None, [], error
 
     warnings = []
     candidates = sorted(
-        (boot for boot in boots if boot["index"] < 0),
+        (boot for boot in boots if offline or boot["index"] < 0),
         key=lambda boot: boot["index"],
         reverse=True,
     )
@@ -81,6 +81,7 @@ def select_previous_system_boot(run=run_journalctl):
         rescue, warning = is_rescue_boot(boot["boot_id"], run)
         if warning:
             warnings.append(warning)
+            continue
         if not rescue:
             selected = dict(boot)
             selected["selection"] = "latest boot without ALT AI Rescue service"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# PID 1 in the standalone initramfs. Never switch_root to the damaged OS.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PYTHONPATH=/usr/lib/alt-ai-rescue
+export PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 TERM=linux HOME=/root
+mount -t devtmpfs devtmpfs /dev
+exec </dev/console >/dev/console 2>&1
+echo "ALT AI Rescue - starting independent runtime"
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /run
+mkdir -p /dev/pts /dev/shm /run/alt-ai-rescue /var/resolv/etc
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+chmod 700 /run/alt-ai-rescue
+mount --make-rprivate /
+umask 077
+hostname alt-rescue
+echo '127.0.0.1 localhost alt-rescue' > /etc/hosts
+touch /etc/resolv.conf
+ip link set lo up
+/lib/systemd/systemd-udevd --daemon --resolve-names=never
+udevadm trigger --type=subsystems --action=add
+udevadm trigger --type=devices --action=add
+udevadm settle --timeout=12
+exec /usr/bin/busybox init

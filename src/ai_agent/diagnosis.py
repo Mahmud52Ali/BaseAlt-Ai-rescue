@@ -1,73 +1,9 @@
 import json
 
-from .llm_client import query_llm
-from .tools.tools import REPORT_TOOL_SCHEMA, TOOL_MAP, TOOLS_SCHEMA
+from .session import request_report, run_tools, start_session
+from .tools.schemas import REPORT_TOOL_SCHEMA, TOOLS_SCHEMA
 
-
-def request_verification_report(messages):
-    messages.append({
-        "role": "user",
-        "content": (
-            "Submit your final analysis using submit_verification_report. "
-            "Set complete=false if any finding was not checked."
-        ),
-    })
-
-    last_error = "Report was not submitted."
-
-    for n in range(2):
-        print(
-            f"\n--- [ОТЧЁТ] Попытка формирования отчёта {n + 1}/2 ---"
-        )
-        message = query_llm(
-            messages,
-            tools=[REPORT_TOOL_SCHEMA],
-            tool_choice="required",
-        )
-        messages.append(message)
-        calls = message.get("tool_calls") or []
-
-        if len(calls) != 1:
-            last_error = "Expected one report tool call."
-            messages.append({"role": "user", "content": last_error})
-            continue
-
-        call = calls[0]
-        try:
-            if call["function"]["name"] != "submit_verification_report":
-                raise KeyError("Unexpected tool name.")
-            arguments = json.loads(call["function"]["arguments"])
-            result = TOOL_MAP[call["function"]["name"]](**arguments)
-        except (KeyError, TypeError, json.JSONDecodeError) as error:
-            result = {"ok": False, "error": str(error)}
-
-        messages.append({
-            "role": "tool",
-            "tool_call_id": call["id"],
-            "name": call["function"]["name"],
-            "content": json.dumps(result, ensure_ascii=False),
-        })
-
-        if result.get("ok"):
-            return result
-
-        last_error = result["error"]
-        messages.append({
-            "role": "user",
-            "content": f"Fix the report: {last_error}",
-        })
-
-    return {
-        "ok": False,
-        "decision": "REPORT_FAILED",
-        "error": last_error,
-    }
-
-
-def run_diagnosis(findings_path: str = "findings.json"):
-    print("=== [ЭТАП 1] Запуск проверки первичного отчета ===")
-
-    system_prompt = (
+SYSTEM_PROMPT = (
     "You are a Linux recovery verification agent.\n"
     "Your task is to verify every finding listed in the findings file.\n"
     "Use that file only as the list of problems to verify.\n"
@@ -104,57 +40,29 @@ def run_diagnosis(findings_path: str = "findings.json"):
     "Evidence must contain the exact command or file examined, the relevant "
     "observed output, and an explanation of what it proves.\n"
     "Do not finish until every input finding has a result.\n"
+    "You have six tool rounds. Prioritize direct evidence for boot and login failures. "
+    "Stop calling tools as soon as evidence is sufficient, and mark remaining "
+    "unverified findings UNKNOWN. Do not write the report in plain text."
 )
 
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {
-            "role": "user",
-            "content": (
-                f"Read {findings_path} and verify every finding. "
-                "Use the available tools as needed. Return a final verdict for each finding."
-            ),
-        },
-    ]
 
-    for step in range(1, 26):
-        print(f"\n--- [Итерация {step}] Запрос к ИИ... ---")
+def request_verification_report(messages):
+    instruction = (
+        "Submit your final analysis using submit_verification_report. "
+        "Set complete=false if any finding was not checked."
+    )
+    return request_report(messages, REPORT_TOOL_SCHEMA, instruction, "REPORT_FAILED")
 
-        message = query_llm(messages, tools=TOOLS_SCHEMA)
-        messages.append(message)
-        tool_calls = message.get("tool_calls")
 
-        if not tool_calls:
-            result = request_verification_report(messages)
-            print("\n==================================================")
-            print("        ИТОГОВЫЙ ВЕРДИКТ ПРОВЕРКИ (ЭТАП 1)        ")
-            print("==================================================")
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-            return result
-
-        for call in tool_calls:
-            call_id = call["id"]
-            function_name = call["function"]["name"]
-
-            try:
-                arguments = json.loads(call["function"]["arguments"])
-            except json.JSONDecodeError:
-                arguments = {}
-
-            print(f"[ИИ ВЫЗЫВАЕТ]: {function_name}({arguments})")
-
-            if function_name in TOOL_MAP:
-                output = TOOL_MAP[function_name](**arguments)
-            else:
-                output = f"Ошибка: Функция {function_name} не найдена."
-
-            print(f"[ОТВЕТ ИНСТРУМЕНТА]: {str(output)[:120].strip()}...")
-            messages.append({
-                "role": "tool",
-                "tool_call_id": call_id,
-                "name": function_name,
-                "content": str(output),
-            })
-
-    print("[!] Превышен лимит итераций.")
-    return None
+def run_diagnosis(findings_path: str = "findings.json"):
+    print("=== [STAGE 1] Verifying findings ===")
+    task = (
+        f"Read {findings_path} and verify every finding. "
+        "Use the available tools as needed. Return a final verdict for each finding."
+    )
+    messages = start_session(SYSTEM_PROMPT, task)
+    run_tools(messages, TOOLS_SCHEMA, max_steps=6)
+    result = request_verification_report(messages)
+    print("\n=== DIAGNOSIS (STAGE 1) ===")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return result

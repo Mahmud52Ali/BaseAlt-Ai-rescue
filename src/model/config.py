@@ -31,15 +31,6 @@ def read_config(path=CONFIG_PATH):
     return parser
 
 
-def read_local_flag(path=CONFIG_PATH):
-    parser = read_config(path)
-
-    try:
-        return parser.getboolean("model", "local")
-    except (configparser.Error, ValueError) as error:
-        raise ConfigError(f"Invalid local flag in {path}: use true or false") from error
-
-
 def load_settings(path=CONFIG_PATH):
     parser = read_config(path)
 
@@ -85,15 +76,3 @@ def load_settings(path=CONFIG_PATH):
         "api_key": api_key,
         "timeout_seconds": timeout,
     }
-
-
-if __name__ == "__main__":
-    try:
-        settings = load_settings()
-    except ConfigError as error:
-        print(f"Model configuration: {error}")
-    else:
-        if settings["local"]:
-            print("Model: local llama.cpp")
-        else:
-            print(f"Model: {settings['model']} (API)")
