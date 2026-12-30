@@ -14,6 +14,7 @@ linux_path="$(
 initrd_path="$(
     make_system_path_relative_to_its_root /boot/alt-ai-rescue/initrd.img
 )"
+firmware_path="${initrd_path%/*}/firmware.img"
 
 prepare_boot="$(
     prepare_grub_to_access_device "$boot_device"
@@ -32,6 +33,10 @@ cat <<MENU_BODY
 	linux	${linux_path} rdinit=/init quiet alt_ai_rescue=1
 
 	echo 'Loading initial ramdisk...'
-	initrd	${initrd_path}
+	if [ -f ${firmware_path} ]; then
+		initrd	${initrd_path} ${firmware_path}
+	else
+		initrd	${initrd_path}
+	fi
 }
 MENU_BODY

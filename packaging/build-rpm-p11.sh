@@ -39,7 +39,11 @@ find "$source_dir" -type f -exec sed -i 's/\r$//' {} +
 
 # Build the kernel and initramfs before the RPMs.
 live_image=ai-resque-live:p11
-docker build -t "$live_image" - < "$source_dir/packaging/live.Dockerfile"
+target=live
+if [[ ${BUILD_ISO:-0} == 1 ]]; then
+    target=portable
+fi
+docker build --target "$target" -t "$live_image" - < "$source_dir/packaging/live.Dockerfile"
 mkdir "$build_dir/live"
 docker run --rm --network none \
     --mount "type=bind,source=$source_dir,target=/source,readonly" \
@@ -61,7 +65,7 @@ source_name=$1
 rpm_tree=$(mktemp -d)
 mkdir "$rpm_tree/SOURCES"
 xz -c "/artifacts/$source_name.tar" > "$rpm_tree/SOURCES/$source_name.tar.xz"
-cp /artifacts/live/{vmlinuz,initrd.img} "$rpm_tree/SOURCES/"
+cp /artifacts/live/{vmlinuz,initrd.img,firmware.json} "$rpm_tree/SOURCES/"
 tar -xf "/artifacts/$source_name.tar" -C "$rpm_tree" \
     "$source_name/packaging/alt-ai-rescue.spec"
 chown -R builder:builder "$rpm_tree"

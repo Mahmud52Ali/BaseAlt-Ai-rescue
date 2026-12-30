@@ -71,6 +71,25 @@ During repair a read-only bind mount temporarily shares live DNS with chroot.
 The installed resolver is visible again on exit. For startup failures see
 `/run/alt-ai-rescue/network.log` in the live shell.
 
+## Network firmware
+
+The core RPM carries a base initramfs and a small index generated from the
+rescue kernel. During installation or upgrade, `alt-ai-rescue-update` matches
+device IDs from `/sys` to that index. It copies available firmware for the
+matching drivers from `/lib/firmware` into `/boot/alt-ai-rescue/firmware.img`.
+One driver can support several adapter models, so the archive can contain
+multiple versions. The installer does not download firmware.
+
+GRUB loads the extra archive alongside the base initramfs when present.
+No access to the installed OS is needed at boot. Systems with no matching
+firmware files use only the base image. Missing firmware may prevent the
+affected adapter from working. Install the appropriate firmware on the host
+and run `alt-ai-rescue-update` as root after a firmware or hardware change.
+Connect any USB adapters you plan to use first. The command needs a mounted
+`/sys` and the correct `/boot`. It needs no GRUB regeneration.
+
+The optional ISO retains a portable firmware bundle for use on other machines.
+
 ## Source layout
 
 - `src/live/` boots the system, shows the menu and manages the mounted OS.
@@ -80,6 +99,7 @@ The installed resolver is visible again on exit. For startup failures see
 - `src/ai_agent/agent.py` runs diagnosis, planning and repair. The `tools/`
   directory separates tool implementations, model schemas and command validation.
 - `src/model/` contains the API client, configuration, local server and installer.
+- `src/firmware/` builds the driver index and the machine-specific firmware archive.
 
 ## Packages
 
@@ -141,6 +161,9 @@ modules, xorriso and mtools. Set `BUILD_ISO=1` to include that image.
 ```sh
 bash packaging/build-rpm-p11.sh
 ```
+
+Run `python3 packaging/test-firmware.py` on Linux with GNU cpio to test
+firmware selection and archive replacement without changing the host.
 
 On a Linux host with KVM, QEMU, Docker and mkfs.ext4, test the ISO with
 `python3 packaging/test-live.py path/to/image.iso`. Add `--uefi` for OVMF.

@@ -10,6 +10,7 @@ version=${kernel#/boot/vmlinuz-}
 test -d "/lib/modules/$version"
 depmod "$version"
 install -m644 "$kernel" /out/vmlinuz
+python3 -B /source/src/firmware/manifest.py "$version" /out/firmware.json
 
 install -m755 /source/src/live/init /init
 install -m755 /source/src/live/network/start.sh /usr/sbin/alt-ai-rescue-network
@@ -48,10 +49,15 @@ image_files() {
     # Skip machine state and D-Bus activation of the unused cellular modem service.
     shopt -s nullglob
     find init bin lib lib64 sbin usr etc target mnt var/lib/ssl* \
-        \( -path usr/share/doc -o -path usr/share/locale -o -path usr/share/man \
+        \( -path usr/lib/firmware -o -path usr/share/doc -o -path usr/share/locale -o -path usr/share/man \
            -o -path etc/hostname -o -path etc/hosts -o -path etc/resolv.conf \
            -o -name org.freedesktop.ModemManager1.service -o -name libnm-device-plugin-wwan.so \
            -o -path etc/machine-id -o -name __pycache__ \) -prune -o -print0
 }
 
 image_files | cpio --null -o -H newc | zstd -f -T2 -5 -o /out/initrd.img
+
+# The portable Docker stage includes a firmware bundle for the optional ISO.
+if [[ -d usr/lib/firmware ]]; then
+    find usr/lib/firmware -print0 | cpio --null -o -H newc > /out/firmware.img
+fi

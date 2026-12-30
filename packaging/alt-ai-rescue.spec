@@ -1,6 +1,6 @@
 Name: alt-ai-rescue
 Version: 1.0
-Release: alt12
+Release: alt13
 
 Summary: ALT AI Rescue with a local model
 License: GPL-3.0-or-later
@@ -9,6 +9,7 @@ Group: System/Configuration/Boot and Init
 Source: %name-%version.tar.xz
 Source1: vmlinuz
 Source2: initrd.img
+Source3: firmware.json
 
 BuildArch: noarch
 Requires: alt-ai-rescue-local = %version-%release
@@ -20,6 +21,8 @@ Installs the ALT AI Rescue recovery environment and local model support.
 Summary: Recovery boot mode for ALT Linux with an API model
 Group: System/Configuration/Boot and Init
 Requires: grub-common
+Requires: python3, cpio
+Requires(post): python3, cpio
 # The live kernel and userspace are x86_64, even though RPM treats them as data.
 Requires: /lib64/ld-linux-x86-64.so.2
 
@@ -49,6 +52,10 @@ included in the rescue image.
 # The Python application and its runtime are already inside the initramfs.
 install -Dm644 %SOURCE1 %buildroot/boot/alt-ai-rescue/vmlinuz
 install -Dm644 %SOURCE2 %buildroot/boot/alt-ai-rescue/initrd.img
+# ALT rpm needs a placeholder for the generated file. It stays out of the payload.
+touch %buildroot/boot/alt-ai-rescue/firmware.img
+install -Dm644 %SOURCE3 %buildroot%_datadir/alt-ai-rescue/firmware.json
+install -Dm755 src/firmware/installer.py %buildroot%_sbindir/alt-ai-rescue-update
 
 # grub-common handles changes to /etc/grub.d via its RPM filetrigger.
 install -Dm755 grub/42_alt_ai_rescue %buildroot%_sysconfdir/grub.d/42_alt_ai_rescue
@@ -57,6 +64,9 @@ install -d -m700 %buildroot%_sysconfdir/alt-ai-rescue
 install -m600 src/model/model.conf %buildroot%_sysconfdir/alt-ai-rescue/model.conf
 install -Dm644 src/model/model.conf %buildroot%_datadir/alt-ai-rescue/model.conf.default
 install -Dm755 src/model/install-model %buildroot%_libexecdir/alt-ai-rescue/install-model
+
+%post core
+%_sbindir/alt-ai-rescue-update || echo "Warning: check network firmware with alt-ai-rescue-update" >&2
 
 %post local
 %_libexecdir/alt-ai-rescue/install-model || exit 1
@@ -85,7 +95,12 @@ fi
 %_libexecdir/alt-ai-rescue/install-model
 
 %files core
-/boot/alt-ai-rescue
+%dir /boot/alt-ai-rescue
+/boot/alt-ai-rescue/vmlinuz
+/boot/alt-ai-rescue/initrd.img
+%ghost /boot/alt-ai-rescue/firmware.img
+%_sbindir/alt-ai-rescue-update
+%_datadir/alt-ai-rescue/firmware.json
 %_sysconfdir/grub.d/42_alt_ai_rescue
 %dir %_datadir/alt-ai-rescue
 %_datadir/alt-ai-rescue/model.conf.default
